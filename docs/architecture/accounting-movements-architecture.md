@@ -21,6 +21,16 @@ Define the Core-owned architecture for daily movements and the new `accounting` 
 
 ## Settlement participating accounts
 
+Unclassified ledger adjustments inside the perimeter change the economic position without
+being income or expense. Their signed amount is allocated using transaction ownership, or
+the affected account ownership when a single-account adjustment has no transaction owner.
+The settlement exposes this separately as `adjustment` per member. Wallets may join an
+active settlement when their counted balance matches today's ledger; their historical opening
+is reconstructed from the ledger while finalized snapshots remain frozen. Differences must be
+reconciled before joining.
+When a second shared wallet joins, the existing shared wallet remains the destination for
+personal-wallet sweeps; the new wallet does not silently redirect those transfers.
+
 1. Settlement account configuration references Net Worth assets; it does not create a second ledger
    account catalogue or alter `LedgerAccount` balances.
 2. Operating and personal destinations represent liquidity. Allocation destinations may reference

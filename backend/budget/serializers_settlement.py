@@ -42,6 +42,9 @@ class SettlementConfigurationWriteSerializer(serializers.Serializer):
 
 class SettlementAccountAddSerializer(serializers.Serializer):
     asset_id = serializers.IntegerField(min_value=1)
+    accepted_physical_balance = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, min_value=0
+    )
 
 
 class SettlementOperatingAccountReplaceSerializer(serializers.Serializer):

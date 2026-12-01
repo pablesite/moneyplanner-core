@@ -260,11 +260,11 @@ class SettlementApiTests(APITestCase):
             "/api/budget/settlement/activate/", {"start_date": "2026-03-02"}, format="json"
         )
         configuration = self.client.get("/api/budget/settlement/configuration/")
-        self.assertEqual(configuration.data["joinable_asset_ids"], [other.id])
+        self.assertEqual(configuration.data["joinable_asset_ids"], [other.id, wallet.id])
         response = self.client.post(url, {"asset_id": other.id}, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        self.assertEqual(response.data["joinable_asset_ids"], [])
+        self.assertEqual(response.data["joinable_asset_ids"], [wallet.id])
         added = next(row for row in response.data["accounts"] if row["asset_id"] == other.id)
         self.assertEqual(added["role"], SettlementAccount.Role.ALLOCATION_DESTINATION)
         self.assertEqual(
@@ -281,6 +281,14 @@ class SettlementApiTests(APITestCase):
         rejected_wallet = self.client.post(url, {"asset_id": wallet.id}, format="json")
         self.assertEqual(rejected_wallet.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(SettlementAccount.objects.filter(profile__user=self.user).count(), 4)
+        accepted_wallet = self.client.post(
+            url, {"asset_id": wallet.id, "accepted_physical_balance": "10.00"}, format="json"
+        )
+        self.assertEqual(accepted_wallet.status_code, status.HTTP_200_OK, accepted_wallet.data)
+        added_wallet = next(
+            row for row in accepted_wallet.data["accounts"] if row["asset_id"] == wallet.id
+        )
+        self.assertEqual(added_wallet["role"], SettlementAccount.Role.PHYSICAL_CASH)
 
     def test_readiness_does_not_require_ownership_on_aggregate_income_budget(self):
         self._configure()

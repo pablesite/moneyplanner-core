@@ -1,5 +1,8 @@
 # Project Status — Core
 
+Settlement supports late physical wallets with a confirmed matching balance and attributes
+unclassified reconciliation adjustments separately from income and expenses.
+
 Plan-managed recurring expenses can set a compatible settlement destination from Mi Plan. A single
 selection covers every year of an unambiguous financing series, including new years after an extension;
 explicit destinations survive budget-line regeneration when the successor is unambiguous and compatible.

@@ -610,7 +610,7 @@ def _wallet_sweep_compensation(
     ]
 
 
-def _compute_movements(
+def _compute_movements(  # noqa: C901
     *,
     transactions: list[LedgerTransaction],
     settlement_by_ledger: dict[int, SettlementParticipant],
@@ -621,6 +621,7 @@ def _compute_movements(
     member_totals: dict[int, Decimal],
     member_income: dict[int, Decimal],
     member_expense: dict[int, Decimal],
+    member_adjustments: dict[int, Decimal],
     physical_delta: dict[int, Decimal],
     normalization_delta: dict[int, Decimal],
     normalization_transaction_ids: set[int],
@@ -743,16 +744,28 @@ def _compute_movements(
                     blockers,
                     {"code": "missing_fx_rate", "transaction_id": tx.id},
                 )
+        # An unclassified reconciliation changes the value inside the perimeter even
+        # though it is neither income nor expense (for example a home deposit applied
+        # to a purchase). Attribute its signed participant side to its owner.
+        is_adjustment = (
+            tx.quick_entry_kind == LedgerTransaction.QuickEntryKind.ADJUSTMENT and not classified
+        )
+        if is_adjustment:
+            economic_delta = participant_total
         if _money(economic_delta) == ZERO:
             continue
-        if tx.ownership is None:
+        economic_ownership = tx.ownership
+        if economic_ownership is None and is_adjustment and len(participant_entries) == 1:
+            participant = settlement_by_ledger[participant_entries[0].account_id]
+            economic_ownership = account_ownerships.get(participant.id)
+        if economic_ownership is None:
             _append_unique(
                 blockers,
                 {"code": "transaction_missing_ownership", "transaction_id": tx.id},
             )
             continue
         vector, allocation_result = _allocation(
-            ownership=tx.ownership,
+            ownership=economic_ownership,
             year=tx.booking_date.year,
             month=tx.booking_date.month,
             cache=allocation_cache,
@@ -762,7 +775,7 @@ def _compute_movements(
                 blockers,
                 {
                     "code": "allocation_blocked",
-                    "ownership_id": tx.ownership_id,
+                    "ownership_id": economic_ownership.id,
                     "quality_reasons": allocation_result["quality_reasons"],
                 },
             )
@@ -770,6 +783,7 @@ def _compute_movements(
         economic_by_member = _allocate(economic_delta, vector)
         income_by_member = _allocate(income_delta, vector)
         expense_by_member = _allocate(expense_delta, vector)
+        adjustment_by_member = _allocate(economic_delta if is_adjustment else ZERO, vector)
         all_members = sorted(set(economic_by_member) | set(physical_by_member))
         compensation_rows = []
         for member_id in all_members:
@@ -777,6 +791,7 @@ def _compute_movements(
             member_totals[member_id] += economic
             member_income[member_id] += income_by_member.get(member_id, ZERO)
             member_expense[member_id] += expense_by_member.get(member_id, ZERO)
+            member_adjustments[member_id] += adjustment_by_member.get(member_id, ZERO)
             difference = _money(economic - physical_by_member.get(member_id, ZERO))
             if difference:
                 compensation_rows.append(
@@ -788,7 +803,7 @@ def _compute_movements(
                     "transaction_id": tx.id,
                     "booking_date": tx.booking_date.isoformat(),
                     "description": tx.description,
-                    "ownership_id": tx.ownership_id,
+                    "ownership_id": economic_ownership.id,
                     "members": compensation_rows,
                 }
             )
@@ -1126,6 +1141,7 @@ def _economic_balance_rows(
     member_totals: dict[int, Decimal],
     member_income: dict[int, Decimal],
     member_expense: dict[int, Decimal],
+    member_adjustments: dict[int, Decimal],
     compensations: list[dict],
     requirements: dict[tuple[int, int], Decimal],
 ) -> list[dict]:
@@ -1141,6 +1157,7 @@ def _economic_balance_rows(
         | set(member_totals)
         | set(member_income)
         | set(member_expense)
+        | set(member_adjustments)
         | set(requirement_totals)
     )
     rows = []
@@ -1153,6 +1170,7 @@ def _economic_balance_rows(
                 "opening": _money_string(opening_totals.get(member_id, ZERO)),
                 "income": _money_string(member_income.get(member_id, ZERO)),
                 "expense": _money_string(member_expense.get(member_id, ZERO)),
+                "adjustment": _money_string(member_adjustments.get(member_id, ZERO)),
                 "compensation": _money_string(compensation_totals.get(member_id, ZERO)),
                 "requirement": _money_string(requirement),
                 "closing": _money_string(closing),
@@ -1176,6 +1194,8 @@ def _wallet_sweep_rows(
         if row.role == SettlementAccount.Role.PHYSICAL_CASH and row.id in account_ownerships
     ]
     shared = [row for row in wallets if account_ownerships[row.id].kind == Ownership.Kind.SHARED]
+    if len(shared) > 1:
+        shared = [row for row in shared if row.is_primary]
     if len(shared) != 1:
         return []
     observed = {int(row["account_id"]): Decimal(str(row["observed_close"])) for row in account_rows}
@@ -1330,6 +1350,7 @@ def compute_monthly_close_settlement(*, user, fiscal_year: int, month: int) -> d
     normalization_delta: dict[int, Decimal] = defaultdict(Decimal)
     member_income: dict[int, Decimal] = defaultdict(Decimal)
     member_expense: dict[int, Decimal] = defaultdict(Decimal)
+    member_adjustments: dict[int, Decimal] = defaultdict(Decimal)
     compensations = _compute_movements(
         transactions=transactions,
         settlement_by_ledger=settlement_by_ledger,
@@ -1340,6 +1361,7 @@ def compute_monthly_close_settlement(*, user, fiscal_year: int, month: int) -> d
         member_totals=member_totals,
         member_income=member_income,
         member_expense=member_expense,
+        member_adjustments=member_adjustments,
         physical_delta=physical_delta,
         normalization_delta=normalization_delta,
         normalization_transaction_ids=set(
@@ -1634,6 +1656,7 @@ def compute_monthly_close_settlement(*, user, fiscal_year: int, month: int) -> d
         member_totals=member_totals,
         member_income=member_income,
         member_expense=member_expense,
+        member_adjustments=member_adjustments,
         compensations=compensations,
         requirements=requirements,
     )

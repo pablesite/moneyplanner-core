@@ -135,6 +135,7 @@ class SettlementAccountAddView(APIView):
         profile = add_settlement_account(
             user=request.user,
             asset_id=serializer.validated_data["asset_id"],
+            accepted_physical_balance=serializer.validated_data.get("accepted_physical_balance"),
         )
         return Response(serialize_settlement_configuration(profile))
 

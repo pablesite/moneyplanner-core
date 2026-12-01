@@ -28,6 +28,7 @@ from budget.services_settlement_execution import sweep_personal_wallets
 from budget.services_settlement_preview import (
     _allocate,
     _month_end,
+    _wallet_sweep_rows,
     compute_monthly_close_settlement,
 )
 from memberships.models import (
@@ -211,6 +212,106 @@ class SettlementPreviewTests(APITestCase):
             currency="EUR",
         )
 
+    def test_unclassified_adjustment_updates_member_balances_without_income_or_expense(self):
+        equity = LedgerAccount.objects.create(
+            user=self.user,
+            name="Ajustes",
+            account_type=LedgerAccount.AccountType.EQUITY,
+            currency="EUR",
+        )
+        tx = LedgerTransaction.objects.create(
+            user=self.user,
+            booking_date=date(2026, 3, 20),
+            value_date=date(2026, 3, 20),
+            description="Reserva aplicada",
+            status=LedgerTransaction.Status.POSTED,
+            quick_entry_kind=LedgerTransaction.QuickEntryKind.ADJUSTMENT,
+            ownership=self.shared,
+        )
+        for account, side in (
+            (self.operating_ledger, LedgerEntry.Side.CREDIT),
+            (equity, LedgerEntry.Side.DEBIT),
+        ):
+            LedgerEntry.objects.create(
+                transaction=tx, account=account, side=side, amount=Decimal("100"), currency="EUR"
+            )
+        result = compute_monthly_close_settlement(user=self.user, fiscal_year=2026, month=3)
+        rows = {row["member_id"]: row for row in result["economic_balances"]}
+        for member in (self.member_a, self.member_b):
+            self.assertEqual(rows[member.id]["adjustment"], "-50.00")
+            self.assertEqual(rows[member.id]["income"], "0.00")
+            self.assertEqual(rows[member.id]["expense"], "0.00")
+
+    def test_late_wallet_requires_matching_counted_balance(self):
+        wallet, _ledger = self._account_asset("Hucha", Decimal("93.71"), self.shared)
+        wallet.subcategory = Asset.Subcategory.WALLET
+        wallet.save(update_fields=["subcategory"])
+        with self.assertRaises(ValidationError):
+            add_settlement_account(
+                user=self.user, asset_id=wallet.id, accepted_physical_balance=Decimal("93.17")
+            )
+        add_settlement_account(
+            user=self.user, asset_id=wallet.id, accepted_physical_balance=Decimal("93.71")
+        )
+        account = self.profile.accounts.get(asset=wallet)
+        self.assertEqual(account.role, SettlementAccount.Role.PHYSICAL_CASH)
+        self.assertEqual(account.opening_balances.count(), 2)
+
+    def test_late_shared_wallet_preserves_existing_sweep_destination(self):
+        existing, _ = self._account_asset("Monedero compartido", Decimal("20"), self.shared)
+        existing.subcategory = Asset.Subcategory.WALLET
+        existing.save(update_fields=["subcategory"])
+        existing_config = self._settlement_account(existing, SettlementAccount.Role.PHYSICAL_CASH)
+        personal, _ = self._account_asset("Monedero Pablo", Decimal("5"), self.individual_a)
+        personal.subcategory = Asset.Subcategory.WALLET
+        personal.save(update_fields=["subcategory"])
+        personal_config = self._settlement_account(personal, SettlementAccount.Role.PHYSICAL_CASH)
+        wallet, _ = self._account_asset("Hucha", Decimal("93.71"), self.shared)
+        wallet.subcategory = Asset.Subcategory.WALLET
+        wallet.save(update_fields=["subcategory"])
+        add_settlement_account(
+            user=self.user, asset_id=wallet.id, accepted_physical_balance=Decimal("93.71")
+        )
+        existing_config.refresh_from_db()
+        new_config = self.profile.accounts.get(asset=wallet)
+        rows = _wallet_sweep_rows(
+            accounts=[existing_config, personal_config, new_config],
+            account_ownerships={
+                existing_config.id: self.shared,
+                personal_config.id: self.individual_a,
+                new_config.id: self.shared,
+            },
+            account_rows=[
+                {
+                    "account_id": existing_config.id,
+                    "name": existing.name,
+                    "observed_close": "20.00",
+                },
+                {"account_id": personal_config.id, "name": personal.name, "observed_close": "5.00"},
+                {"account_id": new_config.id, "name": wallet.name, "observed_close": "93.71"},
+            ],
+        )
+        self.assertEqual(rows[0]["to_account_id"], existing_config.id)
+
+    def test_late_wallet_preserves_frozen_close_and_joins_from_last_close(self):
+        wallet, _ledger = self._account_asset("Hucha", Decimal("93.71"), self.shared)
+        wallet.subcategory = Asset.Subcategory.WALLET
+        wallet.save(update_fields=["subcategory"])
+        self._ordinary_reserve()
+        march = MonthlyClose.objects.create(user=self.user, fiscal_year=2026, month=3)
+        finalize_monthly_close(monthly_close=march, user=self.user)
+        frozen = compute_monthly_close_settlement(user=self.user, fiscal_year=2026, month=3)
+        add_settlement_account(
+            user=self.user, asset_id=wallet.id, accepted_physical_balance=Decimal("93.71")
+        )
+        self.assertEqual(
+            compute_monthly_close_settlement(user=self.user, fiscal_year=2026, month=3), frozen
+        )
+        april = compute_monthly_close_settlement(user=self.user, fiscal_year=2026, month=4)
+        self.assertEqual(april["status"], "ready", april["quality"])
+        self.assertEqual(april["reconciliation"]["economic_total"], "1393.71")
+        self.assertEqual(april["reconciliation"]["physical_total"], "1393.71")
+
     def _ordinary_reserve(self):
         return AnnualExpenseEntry.objects.create(
             user=self.user,
@@ -314,6 +415,7 @@ class SettlementPreviewTests(APITestCase):
                 "opening": "600.00",
                 "income": "1000.00",
                 "expense": "50.00",
+                "adjustment": "0.00",
                 "compensation": "550.00",
                 "requirement": "50.00",
                 "closing": "1550.00",
@@ -327,6 +429,7 @@ class SettlementPreviewTests(APITestCase):
                 "opening": "700.00",
                 "income": "0.00",
                 "expense": "50.00",
+                "adjustment": "0.00",
                 "compensation": "-550.00",
                 "requirement": "50.00",
                 "closing": "650.00",

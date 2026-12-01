@@ -388,9 +388,12 @@ def _validate_configuration_payload(*, user, payload: dict) -> tuple[list[dict],
             raise ValidationError(
                 {"accounts": "El saldo fisico aceptado solo se usa en monederos."}
             )
-        if role != SettlementAccount.Role.PERSONAL_DESTINATION and row.get("is_primary"):
+        if role not in {
+            SettlementAccount.Role.PERSONAL_DESTINATION,
+            SettlementAccount.Role.PHYSICAL_CASH,
+        } and row.get("is_primary"):
             raise ValidationError(
-                {"accounts": "Solo un destino personal puede marcarse como principal."}
+                {"accounts": "Solo un destino personal o monedero puede marcarse como principal."}
             )
         normalized_accounts.append(
             {
@@ -1016,7 +1019,6 @@ def joinable_settlement_asset_ids(*, user, profile: SettlementProfile) -> list[i
             currency__iexact=profile.base_currency,
             id__in=owned_asset_ids,
         )
-        .exclude(subcategory=Asset.Subcategory.WALLET)
         .exclude(id__in=_participating_asset_ids(user=user, profile=profile))
         .order_by("id")
         .values_list("id", flat=True)
@@ -1024,7 +1026,9 @@ def joinable_settlement_asset_ids(*, user, profile: SettlementProfile) -> list[i
 
 
 @transaction.atomic
-def add_settlement_account(*, user, asset_id: int) -> SettlementProfile:
+def add_settlement_account(
+    *, user, asset_id: int, accepted_physical_balance: Decimal | None = None
+) -> SettlementProfile:
     """Add a liquidity account to a settlement whose opening baseline already exists.
 
     The account joins as an allocation destination: it is counted and keeps its balance, but it
@@ -1032,15 +1036,54 @@ def add_settlement_account(*, user, asset_id: int) -> SettlementProfile:
     """
 
     profile = _lock_activated_settlement_profile(user=user)
-    asset = _validated_liquidity_asset(user=user, profile=profile, asset_id=asset_id)
+    asset = Asset.objects.filter(user=user, id=asset_id, is_active=True).first()
+    if asset is None:
+        raise ValidationError({"asset_id": "La cuenta no pertenece al usuario."})
+    is_wallet = (
+        asset.category == Asset.Category.CASH and asset.subcategory == Asset.Subcategory.WALLET
+    )
+    if is_wallet:
+        if asset.currency.strip().upper() != profile.base_currency:
+            raise ValidationError({"asset_id": "La moneda del monedero no coincide."})
+        if _ownership_for_asset(user=user, asset_id=asset.id) is None:
+            raise ValidationError({"asset_id": "Asigna titularidad al monedero."})
+        if accepted_physical_balance is None:
+            raise ValidationError({"accepted_physical_balance": "Indica el efectivo contado hoy."})
+        current_balance = get_effective_asset_amount(asset=asset, as_of_date=timezone.localdate())
+        if Decimal(current_balance) != accepted_physical_balance:
+            raise ValidationError(
+                {
+                    "accepted_physical_balance": "El efectivo contado debe coincidir con el saldo contable; concilia el monedero primero."
+                }
+            )
+    else:
+        asset = _validated_liquidity_asset(user=user, profile=profile, asset_id=asset_id)
     if asset.id in _participating_asset_ids(user=user, profile=profile):
         raise ValidationError({"asset_id": f"{asset.name} ya participa en la liquidacion."})
-    _join_settlement_account(
+    if is_wallet:
+        shared_wallets = []
+        for existing in profile.accounts.filter(role=SettlementAccount.Role.PHYSICAL_CASH):
+            ownership = _ownership_for_asset(user=user, asset_id=existing.asset_id)
+            if ownership is not None and ownership.kind == Ownership.Kind.SHARED:
+                shared_wallets.append(existing)
+        if len(shared_wallets) == 1:
+            existing = shared_wallets[0]
+            existing.is_primary = True
+            existing.save(update_fields=["is_primary", "updated_at"])
+    account = _join_settlement_account(
         user=user,
         profile=profile,
         asset=asset,
-        role=cast(str, SettlementAccount.Role.ALLOCATION_DESTINATION),
+        role=cast(
+            str,
+            SettlementAccount.Role.PHYSICAL_CASH
+            if is_wallet
+            else SettlementAccount.Role.ALLOCATION_DESTINATION,
+        ),
     )
+    if is_wallet:
+        account.accepted_physical_balance = account.modeled_balance_at_activation
+        account.save(update_fields=["accepted_physical_balance", "updated_at"])
     return profile
 
 
@@ -1152,6 +1195,11 @@ def _join_settlement_account(
         asset=asset,
         role=role,
         currency=asset.currency.strip().upper(),
+        accepted_physical_balance=(
+            get_effective_asset_amount(asset=asset, as_of_date=profile.activation_date)
+            if role == SettlementAccount.Role.PHYSICAL_CASH
+            else None
+        ),
     )
     _capture_account_opening(
         user=user,
