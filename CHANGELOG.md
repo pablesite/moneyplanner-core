@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.1](https://github.com/pablesite/moneyplanner-core/compare/moneyplanner-core-v0.53.0...moneyplanner-core-v0.53.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **budget:** reconcile adjustments and late wallets ([5e7224c](https://github.com/pablesite/moneyplanner-core/commit/5e7224cb9268b94b95e913ce41d40129709f89f7))
+
 ## [0.53.0](https://github.com/pablesite/moneyplanner-core/compare/moneyplanner-core-v0.52.0...moneyplanner-core-v0.53.0) (2026-11-16)
 
 
