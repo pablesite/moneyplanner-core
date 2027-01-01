@@ -1010,7 +1010,8 @@ class NetWorthApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
         self.assertIn("amount", response.data["error"]["details"])
 
-    def test_periodic_investment_asset_supports_indefinite_end_date(self):
+    @patch("net_worth.services_assets_budget.timezone.localdate", return_value=date(2026, 2, 1))
+    def test_periodic_investment_asset_supports_indefinite_end_date(self, _mock_localdate):
         response = self.client.post(
             "/api/net-worth/assets/",
             {

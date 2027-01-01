@@ -563,7 +563,7 @@ describe('NetWorthView', () => {
     expect(state.store.fetchPositionTimeline).toHaveBeenCalledWith('asset', 11);
     expect(state.store.fetchPositionActivity).toHaveBeenCalledWith('asset', 11, 'cash');
     expect(mockCoreAccountingApi.getTransactions).toHaveBeenCalledWith(
-      expect.objectContaining({ year: 2026 }),
+      expect.objectContaining({ year: new Date().getFullYear() }),
     );
   });
 
