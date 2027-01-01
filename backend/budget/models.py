@@ -3,6 +3,8 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from core.year_defaults import current_year
+
 
 class AnnualIncomeEntry(models.Model):
     class AmountInputPeriod(models.TextChoices):
@@ -66,7 +68,7 @@ class AnnualIncomeEntry(models.Model):
         max_length=8, choices=AmountInputPeriod.choices, default=AmountInputPeriod.ANNUAL
     )
     amount_annual = models.DecimalField(max_digits=14, decimal_places=2)
-    fiscal_year = models.PositiveSmallIntegerField(default=timezone.now().year)
+    fiscal_year = models.PositiveSmallIntegerField(default=current_year)
     currency = models.CharField(max_length=3, default="EUR")
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
@@ -177,7 +179,7 @@ class AnnualExpenseEntry(models.Model):
         max_length=8, choices=AmountInputPeriod.choices, default=AmountInputPeriod.ANNUAL
     )
     amount_annual = models.DecimalField(max_digits=14, decimal_places=2)
-    fiscal_year = models.PositiveSmallIntegerField(default=timezone.now().year)
+    fiscal_year = models.PositiveSmallIntegerField(default=current_year)
     currency = models.CharField(max_length=3, default="EUR")
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
@@ -221,7 +223,7 @@ class AnnualExpenseMonthlyCheckin(models.Model):
         on_delete=models.CASCADE,
         related_name="monthly_checkins",
     )
-    fiscal_year = models.PositiveSmallIntegerField(default=timezone.now().year)
+    fiscal_year = models.PositiveSmallIntegerField(default=current_year)
     month = models.PositiveSmallIntegerField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONFIRMED)
     executed_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
@@ -269,7 +271,7 @@ class AnnualIncomeMonthlyCheckin(models.Model):
         on_delete=models.CASCADE,
         related_name="monthly_checkins",
     )
-    fiscal_year = models.PositiveSmallIntegerField(default=timezone.now().year)
+    fiscal_year = models.PositiveSmallIntegerField(default=current_year)
     month = models.PositiveSmallIntegerField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONFIRMED)
     executed_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
