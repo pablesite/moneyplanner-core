@@ -1010,7 +1010,7 @@ class NetWorthApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
         self.assertIn("amount", response.data["error"]["details"])
 
-    @patch("net_worth.services_assets_budget.timezone.localdate", return_value=date(2026, 2, 1))
+    @patch("net_worth.services_assets_budget.timezone.localdate", return_value=date(2027, 1, 1))
     def test_periodic_investment_asset_supports_indefinite_end_date(self, _mock_localdate):
         response = self.client.post(
             "/api/net-worth/assets/",
@@ -1040,7 +1040,7 @@ class NetWorthApiTests(APITestCase):
             source_asset_id=asset_id,
             is_system_generated=True,
         ).order_by("fiscal_year")
-        self.assertEqual(list(generated.values_list("fiscal_year", flat=True)), [2026, 2027])
+        self.assertEqual(list(generated.values_list("fiscal_year", flat=True)), [2026, 2027, 2028])
         first_row = generated.first()
         self.assertIsNotNone(first_row)
         assert first_row is not None
