@@ -1,5 +1,8 @@
 # Project Status — Core
 
+Budget and liquidity records resolve default fiscal years at creation time, including across year
+boundaries; their migration state remains stable between years.
+
 Settlement supports late physical wallets with a confirmed matching balance and attributes
 unclassified reconciliation adjustments separately from income and expenses.
 

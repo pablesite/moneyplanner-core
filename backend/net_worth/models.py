@@ -7,6 +7,8 @@ from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils import timezone
 
+from core.year_defaults import current_year
+
 
 class Asset(models.Model):
     class Category(models.TextChoices):
@@ -609,7 +611,7 @@ class LiquidityMonthlyCheckin(models.Model):
         on_delete=models.CASCADE,
         related_name="liquidity_monthly_checkins",
     )
-    fiscal_year = models.PositiveSmallIntegerField(default=timezone.now().year)
+    fiscal_year = models.PositiveSmallIntegerField(default=current_year)
     month = models.PositiveSmallIntegerField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONFIRMED)
     closing_balance_real = models.DecimalField(max_digits=20, decimal_places=8)
