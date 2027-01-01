@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.2](https://github.com/pablesite/moneyplanner-core/compare/moneyplanner-core-v0.53.1...moneyplanner-core-v0.53.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* stabilize fiscal year defaults across year changes ([9bd4e6d](https://github.com/pablesite/moneyplanner-core/commit/9bd4e6d7cd47a2bd3b36a9930e12a91123b57427))
+
 ## [0.53.1](https://github.com/pablesite/moneyplanner-core/compare/moneyplanner-core-v0.53.0...moneyplanner-core-v0.53.1) (2026-12-01)
 
 
